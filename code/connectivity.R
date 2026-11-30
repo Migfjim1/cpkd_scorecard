@@ -12,9 +12,9 @@ library(landscapemetrics)
 # -----------------------------------------------------------------------------
 # 0. PARAMETERS
 # -----------------------------------------------------------------------------
-in_file  <- "/Users/mjimenez/Desktop/stopover_uwi/data/stopover_estimates/Chicago, IL--IN/stopover_16264_fall.tif"
+in_file  <- "/Users/mjimenez/Desktop/stopover_uwi/data/stopover_estimates/Chicago, IL--IN/stopover_16264_spring.tif"
 out_dir  <- "/Users/mjimenez/Desktop/tmp/test"
-out_stub <- "stopover_KLOT_fall"
+out_stub <- "stopover_KLOT_spring"
 
 hab_prob     <- 0.80   # quantile of eta defining suitable habitat
 window_km    <- 3      # moving window for local habitat proportion
