@@ -1,20 +1,12 @@
-###############################################################################
-# Stopover habitat connectivity: KLOT fall
-# Steps: habitat -> patches -> core patches -> local continuity ->
-#        friction surface -> least-cost links between core pairs ->
-#        ranked connection corridors
-###############################################################################
-
+#load packages
 library(terra)
 library(dplyr)
 library(landscapemetrics)
 
-# -----------------------------------------------------------------------------
-# 0. PARAMETERS
-# -----------------------------------------------------------------------------
-in_file  <- "/Users/mjimenez/Desktop/stopover_uwi/data/stopover_estimates/Chicago, IL--IN/stopover_16264_spring.tif"
-out_dir  <- "/Users/mjimenez/Desktop/tmp/test"
-out_stub <- "stopover_KLOT_spring"
+# set file paths
+in_file  <- "data/stopover_sp_cpkd.tif"
+out_dir  <- "data/"
+out_stub <- "connectivity_cpkd_sp"
 
 hab_prob     <- 0.80   # quantile of eta defining suitable habitat
 window_km    <- 3      # moving window for local habitat proportion
@@ -30,19 +22,15 @@ top_n_links  <- 10     # keep only the N highest-opportunity links
 corridor_tol <- 0.10   # corridor = cells within 10% of the least-cost path cost
 max_iter     <- 500    # costDist iterations (raise if you get a convergence warning)
 
-# -----------------------------------------------------------------------------
-# 1. LOAD AND PROJECT
-# -----------------------------------------------------------------------------
-fall     <- rast(in_file)
-eta      <- fall[["eta_masked"]]
+# load files
+stopver_rast <- rast(in_file)
+eta <- stopver_rast[["eta_masked"]]
 eta_proj <- project(eta, "EPSG:32616")
 
 cell_area_km2 <- prod(res(eta_proj)) / 1e6
 cell_km       <- res(eta_proj)[1] / 1000
 
-# -----------------------------------------------------------------------------
-# 2. HABITAT THRESHOLD AND BINARY MAP
-# -----------------------------------------------------------------------------
+# habitat thresh + binary map
 v <- values(eta_proj, mat = FALSE)
 v <- v[is.finite(v)]
 
@@ -54,9 +42,7 @@ plot(habitat, main = "Potential Stopover Habitat")
 
 habitat_only <- ifel(habitat == 1, 1, NA)
 
-# -----------------------------------------------------------------------------
-# 3. HABITAT PATCHES AND AREAS
-# -----------------------------------------------------------------------------
+# habitat patches and areas
 patch_id <- patches(habitat_only, directions = 8)
 plot(patch_id, main = "Contiguous Stopover Habitat Patches")
 
@@ -65,9 +51,7 @@ patch_table$area_km2 <- patch_table$count * cell_area_km2
 patch_table <- patch_table %>% arrange(desc(area_km2))
 print(head(patch_table, 20))
 
-# -----------------------------------------------------------------------------
-# 4. LOCAL HABITAT CONTINUITY
-# -----------------------------------------------------------------------------
+# habitat continuity
 local_habitat <- function(habitat, window_km) {
   cell_res    <- res(habitat)
   ncol_window <- round((window_km * 1000) / cell_res[1])
@@ -86,9 +70,7 @@ writeRaster(continuity,
             file.path(out_dir, paste0(out_stub, "_continuity.tif")),
             overwrite = TRUE, datatype = "FLT4S")
 
-# -----------------------------------------------------------------------------
-# 5. CORE HABITAT PATCHES
-# -----------------------------------------------------------------------------
+# core habitat patches
 core_table <- patch_table[patch_table$area_km2 >= min_core_km2, ]
 core_ids   <- core_table$value
 n_core     <- length(core_ids)
@@ -112,10 +94,7 @@ cat("\nNumber of core patches:      ", core_np$value,
     "\nCross-check count:           ", nrow(core_table),
     "\nCross-check total area (km2):", sum(core_table$area_km2), "\n")
 
-# -----------------------------------------------------------------------------
-# 6. FRICTION SURFACE (uses eta + continuity)
-#    High eta and high local habitat = easy to move through
-# -----------------------------------------------------------------------------
+# friction surface
 eta_ref    <- quantile(v, eta_scale_q, na.rm = TRUE)
 eta_scaled <- clamp(eta_proj / eta_ref, lower = 0, upper = 1)
 
@@ -123,10 +102,7 @@ quality  <- clamp(sqrt(eta_scaled * continuity), lower = min_quality, upper = 1)
 friction <- 1 / quality
 names(friction) <- "friction"
 
-# -----------------------------------------------------------------------------
-# 7. LEAST-COST DISTANCE FROM EACH CORE PATCH
-#    Output units: friction-weighted km (>= straight-line km)
-# -----------------------------------------------------------------------------
+# run least cost path distance
 core_k <- lapply(core_ids, function(id) ifel(core_patch_ids == id, 1, NA))
 
 cost_list <- lapply(seq_len(n_core), function(k) {
@@ -134,9 +110,7 @@ cost_list <- lapply(seq_len(n_core), function(k) {
   costDist(src, target = 0, maxiter = max_iter) / 1000
 })
 
-# -----------------------------------------------------------------------------
-# 8. LINKS BETWEEN EVERY PAIR OF CORE PATCHES
-# -----------------------------------------------------------------------------
+# id links between patches
 pair_idx <- t(combn(n_core, 2))
 links <- data.frame(
   a = pair_idx[, 1],
@@ -153,7 +127,7 @@ for (r in seq_len(nrow(links))) {
   links$least_cost_km[r] <- global(total, "min", na.rm = TRUE)[1, 1]
 }
 
-# Opportunity = big cores that are cheap to connect (gravity-style score)
+# define opportunity (big cores that are cheap to connect (gravity-style score))
 links$opportunity <- (links$area_a * links$area_b) /
   pmax(links$least_cost_km, cell_km)^2
 
@@ -212,8 +186,8 @@ cat("\nTotal corridor area (km2):",
 plot(eta_proj, col = grey.colors(100, start = 0.95, end = 0.4),
      main = "Connection Corridors (colored by rank) and Core Habitat (black)",
      legend = FALSE)
-plot(connection_corridors, add = TRUE)
 plot(core_habitat, col = "black", add = TRUE, legend = FALSE)
+plot(connection_corridors, add = TRUE)
 
 names(core_habitat) <- "core_habitat"
 
@@ -223,9 +197,9 @@ writeRaster(core_habitat,
 writeRaster(connection_corridors,
             file.path(out_dir, paste0(out_stub, "_connection_corridors.tif")),
             overwrite = TRUE)
-writeRaster(connection_zones,
-            file.path(out_dir, paste0(out_stub, "_connection_zones.tif")),
-            overwrite = TRUE)
-write.csv(top_links,
-          file.path(out_dir, paste0(out_stub, "_core_links.csv")),
-          row.names = FALSE)
+# writeRaster(connection_zones,
+#             file.path(out_dir, paste0(out_stub, "_connection_zones.tif")),
+#             overwrite = TRUE)
+# write.csv(top_links,
+#           file.path(out_dir, paste0(out_stub, "_core_links.csv")),
+#           row.names = FALSE)
